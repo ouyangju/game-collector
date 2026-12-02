@@ -2,7 +2,9 @@ import type { GameHit, SearchResponse } from "./types";
 
 const API = "https://api.bgm.tv";
 const UA = process.env.BANGUMI_UA || "GameCollector/1.0 (https://example.com; contact@example.com)";
-const LIMIT = 24;
+// Bangumi v0 搜索游戏（type=4）每页实际最多返回 20 条，LIMIT 必须与之对齐，
+// 否则 offset 步长偏大会漏条目，且 hasMore 判断会永远为 false。
+const LIMIT = 20;
 
 // 服务端内存缓存：key -> { result, expiresAt }。12 分钟有效，最多 64 条。
 const cache = new Map<string, { result: SearchResponse; expiresAt: number }>();
@@ -35,7 +37,11 @@ type RawSubject = {
   rating?: { score?: number };
 };
 
-async function requestSubjects(keyword: string, signal: AbortSignal, offset: number): Promise<RawSubject[]> {
+async function requestSubjects(
+  keyword: string,
+  signal: AbortSignal,
+  offset: number
+): Promise<{ items: RawSubject[]; total: number }> {
   const res = await fetch(`${API}/v0/search/subjects?limit=${LIMIT}&offset=${offset}`, {
     method: "POST",
     headers: {
@@ -53,8 +59,11 @@ async function requestSubjects(keyword: string, signal: AbortSignal, offset: num
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`Bangumi 返回 ${res.status}`);
-  const json = (await res.json()) as { data?: RawSubject[] };
-  return Array.isArray(json.data) ? json.data : [];
+  const json = (await res.json()) as { data?: RawSubject[]; total?: number };
+  return {
+    items: Array.isArray(json.data) ? json.data : [],
+    total: typeof json.total === "number" ? json.total : 0,
+  };
 }
 
 function normalize(raw: RawSubject[]): GameHit[] {
@@ -105,23 +114,31 @@ export async function searchGames(keyword: string, page: number): Promise<Search
     const batches = await Promise.all(
       queries.map(async (term) => {
         try {
-          return normalize(await requestSubjects(term, controller.signal, offset));
+          const { items, total } = await requestSubjects(term, controller.signal, offset);
+          return { hits: normalize(items), total };
         } catch (e) {
           errors.push({ source: "bangumi", message: e instanceof Error ? e.message : "请求失败" });
-          return [] as GameHit[];
+          return { hits: [] as GameHit[], total: 0 };
         }
       })
     );
-    const items = dedupe(batches.flat());
+    const items = dedupe(batches.flatMap((b) => b.hits));
     // 全部查询都失败时抛出异常，让接口返回明确的错误而不是静默空列表
     if (items.length === 0 && errors.length === queries.length) {
       throw new Error(errors[0].message || "Bangumi 暂不可用");
     }
+    // 简繁双搜时取较大的 total，避免其中一路偏小导致提前结束翻页
+    const total = Math.max(0, ...batches.map((b) => b.total));
+    // 优先用 total 精确判断：下一页起点仍在命中总数内说明还有更多。
+    // 用 offset+LIMIT 而非 items.length，避免简繁双搜去重后数量膨胀导致误判。
+    // Bangumi 未返回 total 时用「满页」近似兜底。
+    const hasNext = total > 0
+      ? offset + LIMIT < total
+      : items.length >= LIMIT;
     const result: SearchResponse = {
       items: items.slice(0, LIMIT),
       errors,
-      // v0 搜索没有可靠的 total，用「是否满页」近似判断还有没有下一页
-      hasMore: items.length >= LIMIT && page < 20,
+      hasMore: hasNext && page < 20,
     };
     for (const [k, v] of cache) if (v.expiresAt <= Date.now()) cache.delete(k);
     cache.set(key, { result, expiresAt: Date.now() + TTL });
