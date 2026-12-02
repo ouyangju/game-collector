@@ -35,8 +35,8 @@ type RawSubject = {
   rating?: { score?: number };
 };
 
-async function requestSubjects(keyword: string, signal: AbortSignal): Promise<RawSubject[]> {
-  const res = await fetch(`${API}/v0/search/subjects?limit=${LIMIT}&offset=0`, {
+async function requestSubjects(keyword: string, signal: AbortSignal, offset: number): Promise<RawSubject[]> {
+  const res = await fetch(`${API}/v0/search/subjects?limit=${LIMIT}&offset=${offset}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -100,10 +100,12 @@ export async function searchGames(keyword: string, page: number): Promise<Search
   try {
     const queries = isChinese(q) ? Array.from(new Set([q, toSimplified(q)])) : [q];
     const errors: { source: string; message: string }[] = [];
+    // 按页计算偏移量，让「加载更多」真正取到下一批结果（原实现写死 offset=0，翻页无效）
+    const offset = (page - 1) * LIMIT;
     const batches = await Promise.all(
       queries.map(async (term) => {
         try {
-          return normalize(await requestSubjects(term, controller.signal));
+          return normalize(await requestSubjects(term, controller.signal, offset));
         } catch (e) {
           errors.push({ source: "bangumi", message: e instanceof Error ? e.message : "请求失败" });
           return [] as GameHit[];
