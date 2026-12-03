@@ -33,9 +33,24 @@ export async function GET(req: NextRequest) {
   const page = Math.max(1, Number(sp.get("page")) || 1);
   const date = sp.get("date") || "";
 
-  // 有分享的日期列表（中国时区，倒序），供前端筛选下拉
-  const { data: allDates } = await sb.from("photos").select("created_at").order("created_at", { ascending: false });
-  const dates = Array.from(new Set((allDates || []).map((r: { created_at: string }) => shanghaiDate(r.created_at))));
+  // 全量分享按时间升序，用于：① 有分享的日期列表 ② 分享卡片编号（从 0 递增）
+  const { data: allRows } = await sb
+    .from("photos")
+    .select("id, created_at")
+    .order("created_at", { ascending: true });
+  const allList = (allRows || []) as { id: number; created_at: string }[];
+  // 分享编号：按发布时间从 0 递增，越早编号越小（与分页/日期筛选无关，全局固定）
+  const photoNo = new Map<number, number>();
+  allList.forEach((r, i) => photoNo.set(r.id, i));
+  const dates = Array.from(new Set(allList.map((r) => shanghaiDate(r.created_at)))).reverse();
+
+  // 用户编号：与「用户一览」一致，按注册时间从 0 递增
+  const { data: allUsers } = await sb
+    .from("users")
+    .select("id, created_at")
+    .order("created_at", { ascending: true });
+  const userNo = new Map<string, number>();
+  ((allUsers || []) as { id: string }[]).forEach((u, i) => userNo.set(u.id, i));
 
   let q = sb.from("photos").select("id, user_id, owner_name, images, caption, created_at", { count: "exact" });
   const range = utcRangeForDate(date);
@@ -72,9 +87,11 @@ export async function GET(req: NextRequest) {
 
   const items: Photo[] = rows.map((r) => ({
     id: r.id,
+    no: photoNo.get(r.id) ?? 0,
     user_id: r.user_id,
     owner_name: r.owner_name,
     avatar: avatarMap.get(r.user_id) ?? null,
+    user_no: userNo.get(r.user_id) ?? 0,
     images: Array.isArray(r.images) ? r.images.filter((x): x is string => typeof x === "string") : [],
     caption: r.caption || "",
     created_at: r.created_at,

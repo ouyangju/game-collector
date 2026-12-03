@@ -15,6 +15,7 @@ import RichText, { richTextPreview, richTextToPlain } from "@/lib/richtext";
 import RichTextEditor from "./RichTextEditor";
 import DraftBox from "./DraftBox";
 import PhotosPanel from "./PhotosPanel";
+import UsersPanel from "./UsersPanel";
 import ShareImageDialog from "./ShareImageDialog";
 import { draftId, deleteDraft, loadDrafts, saveDraft, type Draft, type DraftKind } from "@/lib/drafts";
 import SiteEditor from "./SiteEditor";
@@ -26,11 +27,12 @@ import type {
   Entry,
   GameHit,
   HeroImage,
+  PublicUser,
   SessionUser,
   WeeklyQuestion,
 } from "@/lib/types";
 
-type Tab = "mine" | "square" | "events" | "weekly" | "photos";
+type Tab = "mine" | "square" | "events" | "weekly" | "photos" | "users";
 type SortBy = "time" | "likes";
 
 function Stars({ value, onChange }: { value: number | null; onChange?: (n: number | null) => void }) {
@@ -283,6 +285,9 @@ export default function HomeClient() {
   // 游客模式：可浏览全部内容，但不能发帖/评论/点赞/投票（这些操作会弹出登录框）
   const [guest, setGuest] = useState(false);
   const [userMap, setUserMap] = useState<Record<string, { nickname: string; avatar: string | null }>>({});
+  // 全部注册用户（用户一览 + 真实群友数统计）
+  const [users, setUsers] = useState<PublicUser[]>([]);
+  const [usersLoading, setUsersLoading] = useState(true);
   const [profileOpen, setProfileOpen] = useState<string | null>(null);
   const [profileEditorOpen, setProfileEditorOpen] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -339,6 +344,18 @@ export default function HomeClient() {
       if (res.ok) setWeekly(json.items || []);
     } catch {
       // 周推读取失败不影响主功能
+    }
+  }, []);
+
+  const loadUsers = useCallback(async () => {
+    try {
+      const res = await fetch("/api/users", { cache: "no-store" });
+      const json = await res.json();
+      if (res.ok) setUsers(json.items || []);
+    } catch {
+      // 用户列表读取失败不影响主功能
+    } finally {
+      setUsersLoading(false);
     }
   }, []);
 
@@ -403,7 +420,8 @@ export default function HomeClient() {
     void load();
     void loadSettings();
     void loadWeekly();
-  }, [load, loadSettings, loadWeekly]);
+    void loadUsers();
+  }, [load, loadSettings, loadWeekly, loadUsers]);
 
   const doLogin = async () => {
     const username = loginUser.trim();
@@ -464,9 +482,16 @@ export default function HomeClient() {
       await load();
     }
     await loadSettings();
+    await loadUsers();
   };
 
   const openSiteEditor = () => setEditSiteOpen(true);
+
+  // 查看他人主页：需登录（与广场/美图点击行为一致），游客则提示登录
+  const openProfile = (uid: string) => {
+    if (!me) { setLoginOpen(true); return; }
+    setProfileOpen(uid);
+  };
 
   // 自定义游戏写入清单（subject_id 为空、source=custom）
   const addCustomGame = async (data: { title: string; platform: string; cover: string | null }) => {
@@ -709,9 +734,10 @@ export default function HomeClient() {
 
   const stats = useMemo(() => ({
     games: entries.length,
-    friends: new Set(entries.map((e) => e.user_id || e.owner_key)).size,
+    // 真实注册用户数（原逻辑从发帖人推算，没发帖的漏算、游客 owner_key 误算）
+    friends: users.length,
     thoughts: entries.filter((e) => e.thoughts?.trim()).length,
-  }), [entries]);
+  }), [entries, users.length]);
 
   return (
     <>
@@ -784,12 +810,13 @@ export default function HomeClient() {
           </div>
         ) : null}
 
-        <div className="mb-6 flex w-full rounded-full border border-butter-2 bg-cream-2 p-1 sm:inline-flex sm:w-auto">
-          <button type="button" onClick={() => setTab("mine")} className={`flex-1 rounded-full px-1 py-2 text-[11px] font-medium transition sm:flex-none sm:px-4 sm:text-sm ${tab === "mine" ? "bg-primary text-white shadow-card" : "text-muted hover:text-ink"}`}>🏠 个人主页</button>
-          <button type="button" onClick={() => setTab("square")} className={`flex-1 rounded-full px-1 py-2 text-[11px] font-medium transition sm:flex-none sm:px-4 sm:text-sm ${tab === "square" ? "bg-primary text-white shadow-card" : "text-muted hover:text-ink"}`}>🌈 群友广场</button>
-          <button type="button" onClick={() => setTab("events")} className={`flex-1 rounded-full px-1 py-2 text-[11px] font-medium transition sm:flex-none sm:px-4 sm:text-sm ${tab === "events" ? "bg-primary text-white shadow-card" : "text-muted hover:text-ink"}`}>🗳️ 活动</button>
-          <button type="button" onClick={() => setTab("weekly")} className={`flex-1 rounded-full px-1 py-2 text-[11px] font-medium transition sm:flex-none sm:px-4 sm:text-sm ${tab === "weekly" ? "bg-primary text-white shadow-card" : "text-muted hover:text-ink"}`}>🗓️ 周推游戏</button>
-          <button type="button" onClick={() => setTab("photos")} className={`flex-1 rounded-full px-1 py-2 text-[11px] font-medium transition sm:flex-none sm:px-4 sm:text-sm ${tab === "photos" ? "bg-primary text-white shadow-card" : "text-muted hover:text-ink"}`}>🖼️ 美图分享</button>
+        <div className="mb-6 flex w-full gap-1 overflow-x-auto rounded-full border border-butter-2 bg-cream-2 p-1 [scrollbar-width:none] sm:inline-flex sm:w-auto [&::-webkit-scrollbar]:hidden">
+          <button type="button" onClick={() => setTab("mine")} className={`shrink-0 rounded-full px-3 py-2 text-[11px] font-medium transition sm:px-4 sm:text-sm ${tab === "mine" ? "bg-primary text-white shadow-card" : "text-muted hover:text-ink"}`}>🏠 个人主页</button>
+          <button type="button" onClick={() => setTab("square")} className={`shrink-0 rounded-full px-3 py-2 text-[11px] font-medium transition sm:px-4 sm:text-sm ${tab === "square" ? "bg-primary text-white shadow-card" : "text-muted hover:text-ink"}`}>🌈 群友广场</button>
+          <button type="button" onClick={() => setTab("events")} className={`shrink-0 rounded-full px-3 py-2 text-[11px] font-medium transition sm:px-4 sm:text-sm ${tab === "events" ? "bg-primary text-white shadow-card" : "text-muted hover:text-ink"}`}>🗳️ 活动</button>
+          <button type="button" onClick={() => setTab("weekly")} className={`shrink-0 rounded-full px-3 py-2 text-[11px] font-medium transition sm:px-4 sm:text-sm ${tab === "weekly" ? "bg-primary text-white shadow-card" : "text-muted hover:text-ink"}`}>🗓️ 周推游戏</button>
+          <button type="button" onClick={() => setTab("photos")} className={`shrink-0 rounded-full px-3 py-2 text-[11px] font-medium transition sm:px-4 sm:text-sm ${tab === "photos" ? "bg-primary text-white shadow-card" : "text-muted hover:text-ink"}`}>🖼️ 美图分享</button>
+          <button type="button" onClick={() => setTab("users")} className={`shrink-0 rounded-full px-3 py-2 text-[11px] font-medium transition sm:px-4 sm:text-sm ${tab === "users" ? "bg-primary text-white shadow-card" : "text-muted hover:text-ink"}`}>👥 用户一览</button>
         </div>
 
         {tab === "mine" ? (
@@ -885,7 +912,14 @@ export default function HomeClient() {
             me={me}
             admin={admin}
             onLogin={() => setLoginOpen(true)}
-            onOpenProfile={(uid) => setProfileOpen(uid)}
+            onOpenProfile={openProfile}
+          />
+        ) : tab === "users" ? (
+          <UsersPanel
+            users={users}
+            loading={usersLoading}
+            me={me}
+            onOpenProfile={openProfile}
           />
         ) : (
           <section className="card fadein p-4 sm:p-6">
@@ -941,7 +975,7 @@ export default function HomeClient() {
                     onDeleteComment={(c) => void onDeleteComment(c)}
                     posterAvatar={e.user_id ? userMap[e.user_id]?.avatar : null}
                     posterName={e.user_id ? userMap[e.user_id]?.nickname : undefined}
-                    onOpenProfile={(uid) => setProfileOpen(uid)}
+                    onOpenProfile={openProfile}
                     onSaveDraft={(entry, text) => {
                       storeDraft("comment", entry, text, null);
                       alert("评论草稿已存入草稿箱");

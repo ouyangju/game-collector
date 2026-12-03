@@ -23,13 +23,18 @@ function timeLabel(iso: string): string {
   });
 }
 
-/** 单张图片：加载失败回退占位 */
-function PhotoImg({ src, className }: { src: string; className?: string }) {
+/** 单张图片：加载失败回退占位；点击可打开大图 */
+function PhotoImg({ src, className, onClick }: { src: string; className?: string; onClick?: () => void }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
   const display = proxiedCover(src) || src;
   return (
-    <div className={`relative overflow-hidden bg-[#FFF3DA] ${className || ""}`}>
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="查看大图"
+      className={`group relative overflow-hidden bg-[#FFF3DA] ${onClick ? "cursor-zoom-in" : "cursor-default"} ${className || ""}`}
+    >
       {failed ? (
         <span className="grid h-full w-full place-items-center text-2xl text-primary/25">🖼️</span>
       ) : (
@@ -40,16 +45,73 @@ function PhotoImg({ src, className }: { src: string; className?: string }) {
           loading="lazy"
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
-          className="h-full w-full object-cover"
+          className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.03]"
         />
       )}
+    </button>
+  );
+}
+
+/** 大图灯箱：查看原图，支持左右切换与键盘操作 */
+function Lightbox({ images, index, onIndex, onClose }: {
+  images: string[];
+  index: number;
+  onIndex: (i: number) => void;
+  onClose: () => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [index]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowLeft") onIndex((index - 1 + images.length) % images.length);
+      if (e.key === "ArrowRight") onIndex((index + 1) % images.length);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [index, images.length, onIndex, onClose]);
+
+  const display = proxiedCover(images[index] || "") || images[index] || "";
+  return (
+    <div
+      className="fixed inset-0 z-[60] grid place-items-center bg-black/85 p-3 backdrop-blur-sm sm:p-6"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="查看大图"
+    >
+      <button type="button" onClick={onClose} aria-label="关闭" className="absolute right-4 top-4 rounded-full bg-white/15 px-3 py-1.5 text-lg text-white hover:bg-white/25">✕</button>
+      <div className="flex max-h-full w-full max-w-5xl flex-col items-center" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="flex min-h-0 w-full flex-1 items-center justify-center">
+          {failed ? (
+            <span className="py-20 text-white/70">图片加载失败</span>
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={display}
+              alt={`大图 ${index + 1}`}
+              referrerPolicy="no-referrer"
+              onError={() => setFailed(true)}
+              className="max-h-[78dvh] max-w-full object-contain"
+            />
+          )}
+        </div>
+        {images.length > 1 ? (
+          <div className="mt-3 flex items-center gap-3 text-sm text-white/90">
+            <button type="button" onClick={() => onIndex((index - 1 + images.length) % images.length)} className="rounded-full bg-white/15 px-3 py-1.5 hover:bg-white/25">← 上一张</button>
+            <span>{index + 1} / {images.length}</span>
+            <button type="button" onClick={() => onIndex((index + 1) % images.length)} className="rounded-full bg-white/15 px-3 py-1.5 hover:bg-white/25">下一张 →</button>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
 
 /** 一条分享卡片 */
 function PhotoCard({
-  photo, me, admin, onLike, onDelete, onEdit, onOpenProfile,
+  photo, me, admin, onLike, onDelete, onEdit, onOpenProfile, onViewImage,
 }: {
   photo: Photo;
   me: SessionUser | null;
@@ -58,6 +120,7 @@ function PhotoCard({
   onDelete: (p: Photo) => void;
   onEdit: (p: Photo) => void;
   onOpenProfile: (userId: string) => void;
+  onViewImage: (photo: Photo, index: number) => void;
 }) {
   const count = photo.images.length;
   const isMine = me ? me.id === photo.user_id : false;
@@ -69,13 +132,17 @@ function PhotoCard({
 
   return (
     <article className="card fadein p-4 sm:p-5">
-      {/* 上传者 + 时间 + 删除 */}
+      {/* 上传者 + 编号 + 时间 + 删除 */}
       <div className="mb-3 flex items-center gap-2.5">
         <UserAvatar name={photo.owner_name} avatar={photo.avatar} size={34} onClick={() => onOpenProfile(photo.user_id)} />
         <div className="min-w-0 flex-1">
-          <button type="button" onClick={() => onOpenProfile(photo.user_id)} className="block truncate text-sm font-medium hover:text-primary-dark hover:underline">
-            {photo.owner_name}
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="rounded-md bg-primary/12 px-1.5 py-0.5 text-[11px] font-medium text-primary-dark">#{photo.no}</span>
+            <button type="button" onClick={() => onOpenProfile(photo.user_id)} className="max-w-full truncate text-sm font-medium hover:text-primary-dark hover:underline">
+              {photo.owner_name}
+            </button>
+            <span className="shrink-0 text-[11px] text-muted">用户 #{photo.user_no}</span>
+          </div>
           <div className="text-[11px] text-muted">{timeLabel(photo.created_at)} · {count} 张图片</div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -88,10 +155,10 @@ function PhotoCard({
         </div>
       </div>
 
-      {/* 图片网格 */}
+      {/* 图片网格：点击任意一张打开大图灯箱 */}
       <div className={`grid gap-1.5 ${gridClass}`}>
         {photo.images.map((url, i) => (
-          <PhotoImg key={`${url}-${i}`} src={url} className="aspect-square w-full rounded-lg" />
+          <PhotoImg key={`${url}-${i}`} src={url} className="aspect-square w-full rounded-lg" onClick={() => onViewImage(photo, i)} />
         ))}
       </div>
 
@@ -414,6 +481,7 @@ export default function PhotosPanel({ me, admin, onLogin, onOpenProfile }: Props
   const [error, setError] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Photo | null>(null);
+  const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -516,6 +584,7 @@ export default function PhotosPanel({ me, admin, onLogin, onOpenProfile }: Props
               onDelete={(x) => void onDelete(x)}
               onEdit={setEditTarget}
               onOpenProfile={onOpenProfile}
+              onViewImage={(x, i) => setLightbox({ images: x.images, index: i })}
             />
           ))}
         </div>
@@ -539,6 +608,15 @@ export default function PhotosPanel({ me, admin, onLogin, onOpenProfile }: Props
           photo={editTarget}
           onClose={() => setEditTarget(null)}
           onSaved={() => void load()}
+        />
+      ) : null}
+
+      {lightbox ? (
+        <Lightbox
+          images={lightbox.images}
+          index={lightbox.index}
+          onIndex={(i) => setLightbox((prev) => (prev ? { ...prev, index: i } : null))}
+          onClose={() => setLightbox(null)}
         />
       ) : null}
     </div>

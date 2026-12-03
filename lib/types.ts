@@ -236,14 +236,36 @@ export type WeeklyGameInput = {
   platform: string | null;
 };
 
+// ===== 用户一览 =====
+
+// 公开的用户资料（不含任何敏感字段），no 为按注册时间从 0 递增的编号
+export type PublicUser = {
+  id: string;
+  username: string;
+  nickname: string;
+  avatar: string | null;
+  bio: string;
+  role: "user" | "admin";
+  created_at: string;
+  no: number;
+};
+
+export type UsersResponse = {
+  items: PublicUser[];
+  total: number;
+};
+
 // ===== 美图分享 =====
 
 // 一次分享：多张图片 + 一段文字 + 上传者/时间 + 点赞统计
+// no 为分享卡片编号（按发布时间从 0 递增）；user_no 为上传者的用户编号
 export type Photo = {
   id: number;
+  no: number;
   user_id: string;
   owner_name: string;
   avatar: string | null;
+  user_no: number;
   images: string[];
   caption: string;
   created_at: string;
