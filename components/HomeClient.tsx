@@ -16,6 +16,7 @@ import RichTextEditor from "./RichTextEditor";
 import DraftBox from "./DraftBox";
 import PhotosPanel from "./PhotosPanel";
 import UsersPanel from "./UsersPanel";
+import ForumPanel from "./ForumPanel";
 import ShareImageDialog from "./ShareImageDialog";
 import { draftId, deleteDraft, loadDrafts, saveDraft, type Draft, type DraftKind } from "@/lib/drafts";
 import SiteEditor from "./SiteEditor";
@@ -32,7 +33,7 @@ import type {
   WeeklyQuestion,
 } from "@/lib/types";
 
-type Tab = "mine" | "square" | "events" | "weekly" | "photos" | "users";
+type Tab = "mine" | "square" | "events" | "weekly" | "photos" | "users" | "forum";
 type SortBy = "time" | "likes";
 
 function Stars({ value, onChange }: { value: number | null; onChange?: (n: number | null) => void }) {
@@ -805,7 +806,7 @@ export default function HomeClient() {
 
         {guest && !me ? (
           <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-butter-2 bg-white/80 px-4 py-3 text-sm text-muted">
-            <span>👀 你正在以游客身份浏览，可以查看清单、广场和投票结果；发帖、评论、点赞和投票需要先登录。</span>
+            <span>👀 你正在以游客身份浏览，可以查看清单、广场、用户一览、论坛和投票结果；发帖、回帖、评论、点赞和投票需要先登录。</span>
             <button type="button" onClick={() => setLoginOpen(true)} className="ml-auto shrink-0 text-primary-dark underline">登录 / 注册</button>
           </div>
         ) : null}
@@ -817,6 +818,7 @@ export default function HomeClient() {
           <button type="button" onClick={() => setTab("weekly")} className={`shrink-0 rounded-full px-3 py-2 text-[11px] font-medium transition sm:px-4 sm:text-sm ${tab === "weekly" ? "bg-primary text-white shadow-card" : "text-muted hover:text-ink"}`}>🗓️ 周推游戏</button>
           <button type="button" onClick={() => setTab("photos")} className={`shrink-0 rounded-full px-3 py-2 text-[11px] font-medium transition sm:px-4 sm:text-sm ${tab === "photos" ? "bg-primary text-white shadow-card" : "text-muted hover:text-ink"}`}>🖼️ 美图分享</button>
           <button type="button" onClick={() => setTab("users")} className={`shrink-0 rounded-full px-3 py-2 text-[11px] font-medium transition sm:px-4 sm:text-sm ${tab === "users" ? "bg-primary text-white shadow-card" : "text-muted hover:text-ink"}`}>👥 用户一览</button>
+          <button type="button" onClick={() => setTab("forum")} className={`shrink-0 rounded-full px-3 py-2 text-[11px] font-medium transition sm:px-4 sm:text-sm ${tab === "forum" ? "bg-primary text-white shadow-card" : "text-muted hover:text-ink"}`}>💬 论坛</button>
         </div>
 
         {tab === "mine" ? (
@@ -919,6 +921,13 @@ export default function HomeClient() {
             users={users}
             loading={usersLoading}
             me={me}
+            onOpenProfile={openProfile}
+          />
+        ) : tab === "forum" ? (
+          <ForumPanel
+            me={me}
+            admin={admin}
+            onLogin={() => setLoginOpen(true)}
             onOpenProfile={openProfile}
           />
         ) : (

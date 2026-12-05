@@ -45,10 +45,11 @@ Supabase 提供 Postgres 数据库 + 图片存储，免费层对个人项目足�
 > 4. `supabase/migration-v5.sql`（给 `users` 加 `avatar`/`bio` 个人主页字段）—— 个人主页功能，已执行可跳过；
 > 5. `supabase/migration-v6.sql`（自定义游戏、多张头图表、多条公告表；自动把旧的单张头图/单条公告迁进新表）—— 已执行可跳过；
 > 6. `supabase/migration-v7.sql`（周推游戏：问题表 + 回答表 + 回答游戏表）—— 已执行可跳过；
-> 7. `supabase/migration-v8.sql`（美图分享：`photos` 表 + `photo_likes` 点赞表）—— **本次新增，必须执行**。
+> 7. `supabase/migration-v8.sql`（美图分享：`photos` 表 + `photo_likes` 点赞表）—— 已执行可跳过；
+> 8. `supabase/migration-v9.sql`（论坛：`forum_posts` 帖子表 + `forum_replies` 回复表 + 回复数触发器）—— **本次新增，必须执行**。
 >
 > 全都是增量语句、可重复执行，不会破坏已有数据。旧数据在账号首次登录时会自动过户到该账号。
-> 未执行 v5/v6/v7/v8 也不会整站报错（相关功能自动降级为空），但新功能不可用。
+> 未执行 v5/v6/v7/v8/v9 也不会整站报错（相关功能自动降级为空），但新功能不可用。
 
 ---
 
@@ -117,6 +118,7 @@ npm run dev
 31. **站点名称与图标**：左上角品牌名「ZACA单机游戏组官网」、副标题「记录游戏日常的点点滴滴」，浏览器标签标题同步更新。要改名称：编辑 `components/HomeClient.tsx` 头部两行文字 + `app/layout.tsx` 的 `metadata.title`；要改图标：替换 `app/icon.svg`（Next.js 自动识别为站点图标）。
 32. **用户一览与真实群友数**：新增「👥 用户一览」标签，展示所有已注册用户的头像、昵称、签名，可按昵称/签名搜索，点击可查看其个人主页。**首页「位群友」改为真实注册用户数**（原逻辑从发帖人推算，未发帖的漏算、游客被误算）。**每个用户分配独立编号**（按注册时间从 0 递增，越早越小），在用户一览和美图卡片上显示。
 33. **美图编号与大图预览**：每条分享有一个**分享编号**（按发布时间从 0 递增，与分页/筛选无关），美图卡片上同时显示上传者的用户编号；点击任意图片可打开**大图灯箱**，支持左右切换（按钮或键盘 ←/→）和 Esc 关闭。
+34. **💬 论坛**：新增第 7 个标签「💬 论坛」。登录后点「＋ 发起话题」填写标题和正文（支持富文本/剧透黑框）发帖；帖子列表每页 10 条、最新在前，显示标题、正文预览、作者头像昵称和时间、回复数。点帖子打开详情弹窗，可看完整正文和全部回复，并可发表回复（同样支持富文本，Ctrl/⌘ + Enter 发送）。**作者本人或管理员**可删除自己的帖子/回复，删帖时其下回复级联删除（回复数由数据库触发器自动维护）。游客可浏览但发帖回帖需登录。
 
 > **投票规则**：一人一票（同一投票内不可重复投票、不可改票）；投票进行中，未投票的普通用户只看到选项、不显示票数；投过票后或投票截止后才显示得票数与比例；投票人明细仅管理员可见。持续时间从创建时刻算起，到点自动转入「往期投票」。
 
@@ -258,6 +260,8 @@ game-collector-server/
 │   ├── api/polls/route.ts          # 投票列表/创建(管理员)/删除(管理员)
 │   ├── api/polls/vote/route.ts     # 投票（需登录，一人一票，校验截止时间）
 │   ├── api/profile/route.ts        # 个人主页读取(公开)/编辑(自己或管理员改他人)
+│   ├── api/forum/route.ts          # 论坛帖子：分页列表/发帖/删除(作者或管理员)
+│   ├── api/forum/replies/route.ts  # 论坛回复：读取/发表/删除(作者或管理员)
 │   ├── api/users/route.ts          # 用户一览：全部注册用户(安全字段+编号)，动态渲染
 │   ├── api/profile/avatar/route.ts # 头像上传转存 Supabase（管理员可代传）
 │   ├── api/qq/lookup/route.ts      # QQ 号→昵称+官方头像，服务端代理并转存（QQ号不落库）
@@ -288,6 +292,7 @@ game-collector-server/
 │   ├── ShareImageDialog.tsx        # 周推分享图预览与下载弹窗
 │   ├── PhotosPanel.tsx             # 美图分享：多图上传+文字/展示/大图灯箱/点赞/编辑/分页/编号
 │   ├── UsersPanel.tsx              # 用户一览：全部注册用户网格+搜索+点击进主页
+│   ├── ForumPanel.tsx              # 论坛：帖子列表+分页/发帖弹窗/详情弹窗含回复
 │   ├── WeeklyAnswerDialog.tsx      # 周推回答弹窗（搜索+自定义选游戏，无感想）
 │   ├── RichTextEditor.tsx          # 富文本编辑工具栏（剧透/粗斜体/下划线/删除线/链接等）
 │   ├── DraftBox.tsx                # 草稿箱弹窗（继续编辑/删除本机草稿）
@@ -314,7 +319,8 @@ game-collector-server/
     ├── migration-v5.sql            # 升级：个人主页（users.avatar / users.bio）
     ├── migration-v6.sql            # 升级：自定义游戏 + 多张头图 + 多条公告（含旧数据迁移）
     ├── migration-v7.sql            # 升级：周推游戏（问题/回答/回答游戏三表 + RLS）
-    └── migration-v8.sql            # 升级：美图分享（photos/photo_likes 两表 + RLS）
+    ├── migration-v8.sql            # 升级：美图分享（photos/photo_likes 两表 + RLS）
+    └── migration-v9.sql            # 升级：论坛（forum_posts/forum_replies 两表 + 回复数触发器）
 ```
 
 ## 六、和你朋友方案的对应关系

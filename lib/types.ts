@@ -282,3 +282,44 @@ export type PhotosResponse = {
   dates: string[];    // 有分享的日期列表（YYYY-MM-DD，倒序）供筛选
   user: SessionUser | null;
 };
+
+// ===== 论坛 =====
+
+// 论坛帖子（列表项：含作者头像与回复数）
+export type ForumPost = {
+  id: number;
+  user_id: string;
+  owner_name: string;
+  avatar: string | null;
+  title: string;
+  content: string;
+  reply_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
+// 论坛回复
+export type ForumReply = {
+  id: number;
+  post_id: number;
+  user_id: string;
+  author_name: string;
+  avatar: string | null;
+  content: string;
+  created_at: string;
+};
+
+export type ForumResponse = {
+  items: ForumPost[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  user: SessionUser | null;
+};
+
+export type ForumRepliesResponse = {
+  items: ForumReply[];
+  post: ForumPost | null;
+  user: SessionUser | null;
+};
